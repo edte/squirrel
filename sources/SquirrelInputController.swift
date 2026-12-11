@@ -10,6 +10,7 @@ import InputMethodKit
 final class SquirrelInputController: IMKInputController {
   private static let keyRollOver = 50
   private static var unknownAppCnt: UInt = 0
+  private static var lastActiveApp: String = ""
 
   private weak var client: IMKTextInput?
   private let rimeAPI: RimeApi_stdbool = rime_get_api_stdbool().pointee
@@ -189,7 +190,15 @@ final class SquirrelInputController: IMKInputController {
       lastModifiers.remove(.capsLock)
     }
     preedit = ""
-    if session != 0 {
+    if session != 0 && rimeAPI.find_session(session) {
+      if let app = client?.bundleIdentifier(), !app.isEmpty {
+        let switchedApp = Self.lastActiveApp != app
+        Self.lastActiveApp = app
+        if currentApp != app || switchedApp {
+          currentApp = app
+          updateAppOptions()
+        }
+      }
       let state = rimeAPI.get_option(session, "ascii_mode")
       let label = rimeAPI.get_state_label_abbreviated(session, "ascii_mode", state, true).asString
       NSApp.squirrelAppDelegate.updateStatusIcon(asciiMode: state, schemaLabel: label)
@@ -379,7 +388,7 @@ private extension SquirrelInputController {
       return
     }
     if let appOptions = NSApp.squirrelAppDelegate.config?.getAppOptions(currentApp) {
-      for (key, value) in appOptions {
+      for (key, value) in appOptions where rimeAPI.get_option(session, key) != value {
         print("set app option: \(key) = \(value)")
         rimeAPI.set_option(session, key, value)
       }
@@ -619,6 +628,7 @@ private extension SquirrelInputController {
   }
 
   private func handleASCIIModeToggle(_ notification: Notification) {
+    guard client != nil else { return }
     guard let enableASCII = notification.object as? Bool else { return }
     guard session != 0 && rimeAPI.find_session(session) else { return }
 
